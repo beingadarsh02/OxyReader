@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OxyWatch</title>
+<style>:root{--g:#16A34A;--lg:#DCFCE7;--dg:#14532D;--amber:#F59E0B;--red:#DC2626}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#fff;color:var(--dg);padding-bottom:30px}
+body.alarm{animation:flash .8s infinite}
+@keyframes flash{50%{background:#FECACA}}
+@media (prefers-reduced-motion:reduce){body.alarm{animation:none;background:#FECACA}}
+#safety{position:sticky;top:0;z-index:5;background:#FFF7ED;border-bottom:2px solid var(--amber);color:#7C2D12;font-size:12px;padding:6px 10px}
+header{background:var(--g);color:#fff;padding:10px 14px}
+header h1{margin:0;font-size:22px}
+header p{margin:0;font-size:13px}
+main{max-width:640px;margin:auto;padding:10px}
+h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--lg);border-radius:16px;padding:14px;margin-bottom:12px}
+#soundwarn{background:var(--red);color:#fff;font-weight:700;padding:10px;border-radius:12px;margin-bottom:12px}
+#badge{display:inline-block;padding:4px 12px;border-radius:99px;background:#6B7280;color:#fff;font-weight:700}
+#big{font-size:96px;font-weight:800;text-align:center;line-height:1.1}
+#big span{font-size:36px}
+#msg{text-align:center;font-size:16px;margin-top:4px}
+.z-normal #badge{background:var(--g)}
+.z-caution{background:#FEF3C7}.z-caution #badge{background:var(--amber)}
+.z-critical{background:#FEE2E2;color:#7F1D1D}.z-critical #badge{background:var(--red)}
+.z-unread{background:#FEF3C7}.z-unread #badge{background:var(--red)}
+button{flex:1;min-width:110px;padding:12px;border:0;border-radius:12px;background:var(--g);color:#fff;font-weight:700;font-size:15px}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--dg);outline-offset:2px}
+button.ghost{background:#fff;color:var(--dg);border:2px solid var(--g)}
+#ack{display:block;width:100%;margin-top:10px;background:var(--red);font-size:18px;padding:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#camwrap{position:relative;background:#000;border-radius:12px;overflow:hidden;min-height:80px}
+#video{width:100%;display:block}
+#overlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#hint{margin:8px 0 0;font-size:14px}
+.seen{margin-top:10px;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#crop{height:40px;background:#fff;border:1px solid var(--g)}
+#chart{width:100%;height:160px;background:#fff;border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;text-align:center;font-size:13px}
+.stats b{display:block;font-size:22px}
+#log{padding-left:18px;margin:0;font-size:13px;max-height:180px;overflow:auto}
+summary{font-weight:700;cursor:pointer}
+label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px}
+input{width:90px;padding:8px;border:2px solid var(--g);border-radius:8px;font-size:16px}
+
+:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+#safety{top:env(safe-area-inset-top,0px)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:#FFF7ED;z-index:10}
+#teachVal{width:150px;flex:1}
+</style>
+</head>
+<body>
+<div id="safety">This app only reads a screen with a camera and can make mistakes. It is NOT a medical device and must never replace the hospital monitor, its alarms, or the nurses. If the patient looks unwell, call medical staff immediately.</div>
+<header><h1>OxyWatch</h1><p>Live SpO2 reader</p></header>
+<main>
+  <div id="soundwarn" hidden>Sound is OFF. Tap “3. Enable sound” now.</div>
+
+  <section class="card z-wait" id="reading">
+    <div id="badge">WAITING</div>
+    <div id="big">--<span>%</span></div>
+    <div id="msg">Start the camera, then set the number box.</div>
+    <button id="ack" hidden>Acknowledge and snooze</button>
+  </section>
+
+  <section class="card">
+    <div id="camwrap"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas></div>
+    <p id="hint">Tap “1. Start camera” and point it at the monitor.</p>
+    <div class="row">
+      <button id="btnCam">1. Start camera</button>
+      <button id="btnBox">2. Set number box</button>
+      <button id="btnSound">3. Enable sound</button>
+      <input id="teachVal" inputmode="numeric" maxlength="3" placeholder="now shows, e.g. 96" aria-label="Number shown on the monitor now">
+      <button id="btnTeach">4. Teach digits</button>
+    </div>
+    <div class="seen">What the app sees: <canvas id="crop"></canvas><span id="conf">confidence: --</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Last 5 minutes</h2>
+    <canvas id="chart"></canvas>
+    <div class="stats">
+      <div>Min<b id="stMin">--</b></div><div>Average<b id="stAvg">--</b></div><div>Max<b id="stMax">--</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Event log</h2>
+    <ul id="log"></ul>
+    <div class="row"><button id="btnCsv">Export CSV</button><button id="btnClear" class="ghost">Clear log</button></div>
+  </section>
+
+  <details class="card"><summary>Settings</summary>
+    <label>Normal from (%) <input id="sNormal" type="number"></label>
+    <label>Critical below (%) <input id="sCrit" type="number"></label>
+    <label>Critical delay (seconds) <input id="sDelay" type="number"></label>
+    <label>Snooze (minutes) <input id="sSnooze" type="number"></label>
+    <label>"Cannot read" after (seconds) <input id="sUnread" type="number"></label>
+    <label>Digit brightness (0-255) <input id="sThresh" type="number"></label>
+  </details>
+
+  <details class="card"><summary>Tips for a good reading</summary>
+    <ul>
+      <li>Fix the phone on a stand, straight in front of the screen.</li>
+      <li>Avoid glare and reflections on the monitor.</li>
+      <li>Keep the charger plugged in and the screen on.</li>
+      <li>Set the number box again if the phone moves.</li>
+      <li>Ask hospital staff before using a camera, and keep other patients out of view.</li>
+    </ul>
+  </details>
+</main>
+<script>
+// ===== OxyWatch: reads the SpO2 number from a monitor using the camera =====
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay'), crop = $('crop');
+
+// ---------- Settings (saved in the browser) ----------
+const DEFAULTS = {sNormal:90, sCrit:90, sDelay:10, sSnooze:2, sUnread:10, sThresh:110};
+let S = {...DEFAULTS};
+try { S = {...DEFAULTS, ...JSON.parse(localStorage.getItem('oxy_settings2') || '{}')}; } catch (e) {}
+for (const k in S) {
+  $(k).value = S[k];
+  $(k).onchange = () => { S[k] = +$(k).value || DEFAULTS[k]; save('oxy_settings2', S); };
+}
+
+// ---------- State ----------
+let stream = null, worker = null, busy = false, lastGl = [];
+const say = t => { $('hint').textContent = t; };
+function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+let box = null; try { box = JSON.parse(localStorage.getItem('oxy_box') || 'null'); } catch (e) {}
+let calibrating = false, drag = null;
+let value = null, prevCand = null, lastValid = Date.now();
+let hist = [], stats = {min: 101, max: 0, sum: 0, n: 0};
+let critSince = null, snoozeUntil = 0, lastCaution = 0, lastZone = '';
+let soundOn = false, ctx = null;
+let log = []; try { log = JSON.parse(localStorage.getItem('oxy_log') || '[]'); } catch (e) {}
+
+// ---------- Camera ----------
+$('btnCam').onclick = async () => {
+  if (!window.isSecureContext) return say('The camera needs a secure (https) page.');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+    video.srcObject = stream; await video.play();
+    worker = true;
+    say(box ? 'Camera on. Tap “2. Set number box” if the phone moved.' : 'Now tap “2. Set number box” and drag a box around the digits.');
+    keepAwake(); drawOverlay();
+  } catch (e) { say('Camera blocked or unavailable (' + e.name + '). Allow camera access for this page in your phone or browser settings, then tap Start camera again.'); }
+};
+async function keepAwake() { try { await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && stream) keepAwake(); });
+
+// ---------- Drag a box over the number ----------
+$('btnBox').onclick = () => {
+  if (!stream) return say('Start the camera first.');
+  calibrating = true; $('hint').textContent = 'Drag a box tightly around the SpO2 number (like 96).';
+};
+const clamp = v => Math.max(0, Math.min(1, v));
+const pos = e => { const r = overlay.getBoundingClientRect(); return {x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height)}; };
+overlay.onpointerdown = e => { if (!calibrating) return; const p = pos(e); drag = {x: p.x, y: p.y, w: 0, h: 0, x0: p.x, y0: p.y}; overlay.setPointerCapture(e.pointerId); };
+overlay.onpointermove = e => {
+  if (!drag) return; const p = pos(e);
+  drag.x = Math.min(p.x, drag.x0); drag.y = Math.min(p.y, drag.y0);
+  drag.w = Math.abs(p.x - drag.x0); drag.h = Math.abs(p.y - drag.y0); drawOverlay();
+};
+overlay.onpointerup = () => {
+  if (!drag) return;
+  if (drag.w > 0.02 && drag.h > 0.02) {
+    box = {x: drag.x, y: drag.y, w: drag.w, h: drag.h};
+    save('oxy_box', box);
+    calibrating = false; prevCand = null; $('hint').textContent = 'Box saved. Monitoring.';
+  }
+  drag = null; drawOverlay();
+};
+function drawOverlay() {
+  overlay.width = video.clientWidth; overlay.height = video.clientHeight;
+  const b = drag || box; if (!b) return;
+  const g = overlay.getContext('2d'); g.strokeStyle = '#16A34A'; g.lineWidth = 3;
+  g.strokeRect(b.x * overlay.width, b.y * overlay.height, b.w * overlay.width, b.h * overlay.height);
+}
+video.onloadedmetadata = drawOverlay; window.onresize = drawOverlay;
+
+// ---------- Read the number once a second ----------
+async function readOnce() {
+  if (busy || !worker || !stream || !box || calibrating || !video.videoWidth) return;
+  busy = true;
+  try {
+    const vw = video.videoWidth, vh = video.videoHeight, k = 3, m = 20;
+    const sx = box.x * vw, sy = box.y * vh, sw = box.w * vw, sh = box.h * vh;
+    const W = Math.round(sw * k), H = Math.round(sh * k);
+    crop.width = W + 2 * m; crop.height = H + 2 * m;
+    const c = crop.getContext('2d', {willReadFrequently: true});
+    c.fillStyle = '#fff'; c.fillRect(0, 0, crop.width, crop.height);
+    c.drawImage(video, sx, sy, sw, sh, m, m, W, H);          // crop + upscale 3x
+    const img = c.getImageData(m, m, W, H), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {                   // bright cyan/green -> black, rest -> white
+      const on = d[i + 1] > S.sThresh && d[i] < d[i + 1] - 40;
+      d[i] = d[i + 1] = d[i + 2] = on ? 0 : 255; d[i + 3] = 255;
+    }
+    c.putImageData(img, m, m);
+    lastGl = glyphs(img, W, H);
+    const txt = readDigits(lastGl), n = parseInt(txt, 10);
+    $('conf').textContent = 'read: ' + (txt || '?') + '   known digits: ' + (Object.keys(T).sort().join(' ') || 'none');
+    if (!txt && lastGl.length) say('Unknown digit. Type the number now shown, then tap “4. Teach digits”.');
+    if (n > 100) say('A reading above 100% is not possible. Check the number box and the sensor.');
+    const ok = txt.length >= 2 && txt.length <= 3 && n >= 50 && n <= 100;
+    if (ok && n === prevCand) accept(n);
+    prevCand = ok ? n : null;
+  } catch (e) { console.log(e); }
+  busy = false;
+}
+function accept(n) {
+  value = n; lastValid = Date.now(); hist.push({t: lastValid, v: n});
+  stats.min = Math.min(stats.min, n); stats.max = Math.max(stats.max, n); stats.sum += n; stats.n++;
+  $('stMin').textContent = stats.min; $('stMax').textContent = stats.max; $('stAvg').textContent = Math.round(stats.sum / stats.n);
+}
+
+// ---------- Offline digit reader (learns the digits from you) ----------
+let T = {}; try { T = JSON.parse(localStorage.getItem('oxy_tpl') || '{}'); } catch (e) {}
+function glyphs(img, W, H) {          // split black/white crop into one grid per digit
+  const d = img.data, out = []; let s = -1;
+  for (let x = 0; x <= W; x++) {
+    let on = false;
+    if (x < W) for (let y = 0; y < H; y++) if (d[(y * W + x) * 4] === 0) { on = true; break; }
+    if (on && s < 0) s = x;
+    if (!on && s >= 0) { const g = norm(d, W, H, s, x); if (g) out.push(g); s = -1; }
+  }
+  return out;
+}
+function norm(d, W, H, x0, x1) {      // ink box of one digit -> 12x18 grid of 0/1 plus its shape ratio
+  let y0 = H, y1 = 0;
+  for (let y = 0; y < H; y++) for (let x = x0; x < x1; x++) if (d[(y * W + x) * 4] === 0) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const w = x1 - x0, h = y1 - y0 + 1; if (h < H * 0.4 || w < 3) return null;
+  const g = [];
+  for (let j = 0; j < 18; j++) for (let i = 0; i < 12; i++)
+    g.push(d[((y0 + Math.floor((j + .5) * h / 18)) * W + x0 + Math.floor((i + .5) * w / 12)) * 4] === 0 ? 1 : 0);
+  return {g, a: w / h};
+}
+function readDigits(gl) {             // returns e.g. "96", or "" if any digit is unknown
+  let s = '';
+  for (const q of gl) {
+    let best = null, bd = 1;
+    for (const k in T) for (const t of T[k]) {
+      let n = 0; for (let i = 0; i < 216; i++) if (q.g[i] !== t.g[i]) n++;
+      const dd = n / 216 + Math.abs(q.a - t.a); if (dd < bd) { bd = dd; best = k; }
+    }
+    if (best === null || bd > 0.3) return '';
+    s += best;
+  }
+  return s;
+}
+$('btnTeach').onclick = () => {
+  const v = $('teachVal').value.trim();
+  if (!/^\d{2,3}$/.test(v) || v.length !== lastGl.length) return say('Type exactly the digits shown now (like 96). The box must cover only the digits.');
+  [...v].forEach((c, i) => { T[c] = (T[c] || []).concat([lastGl[i]]).slice(-6); });
+  save('oxy_tpl', T); prevCand = null; say('Learned ' + v + '. Teach again whenever a new digit shows up.');
+};
+
+// ---------- Sound ----------
+function beep(f, dur, vol) {
+  if (!soundOn) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'square'; o.frequency.value = f; g.gain.value = vol;
+  o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + dur);
+}
+$('btnSound').onclick = () => {
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume();
+  soundOn = true; beep(660, 0.2, 0.3); $('btnSound').textContent = 'Sound ON'; $('soundwarn').hidden = true;
+};
+$('ack').onclick = () => { snoozeUntil = Date.now() + S.sSnooze * 60000; addLog('snoozed'); };
+
+// ---------- Main check, every second ----------
+const TEXT = {
+  wait: ['WAITING', 'Start the camera, then set the number box.'],
+  normal: ['NORMAL', 'Oxygen level is in the healthy range.'],
+  caution: ['LOW - CAUTION', 'Slightly low. Check on the patient and tell the nurse if it stays low.'],
+  critical: ['CRITICAL', 'Below the safe level. Call medical staff now.'],
+  unread: ['CANNOT READ MONITOR', 'No valid reading (0-100%). Check camera position, glare and focus.']
+};
+function tick() {
+  const now = Date.now();
+  const active = stream && box && !calibrating && worker;
+  hist = hist.filter(p => now - p.t < 300000);
+  let zone = 'wait', alarm = null;
+  if (!active) { lastValid = now; critSince = null; }
+  else if (now - lastValid > S.sUnread * 1000) { zone = 'unread'; alarm = 'unread'; }   // never fail silently
+  else if (value !== null) {
+    zone = value >= S.sNormal ? 'normal' : value >= S.sCrit ? 'caution' : 'critical';
+    if (zone === 'critical') { critSince = critSince || now; if (now - critSince >= S.sDelay * 1000) alarm = 'critical'; }
+  }
+  if (zone !== 'critical') critSince = null;
+  const snoozed = now < snoozeUntil, ring = alarm && !snoozed;
+  if (ring) {
+    if (alarm === 'critical') { beep(1000, 0.35, 0.8); setTimeout(() => beep(1000, 0.35, 0.8), 500); navigator.vibrate && navigator.vibrate([400, 200, 400]); }
+    else { beep(440, 0.8, 0.6); navigator.vibrate && navigator.vibrate(600); }
+  } else if (zone === 'caution' && !snoozed && now - lastCaution > 15000) { beep(660, 0.15, 0.3); lastCaution = now; }
+  $('soundwarn').hidden = soundOn || !(ring || (zone === 'caution' && !snoozed));
+  document.body.classList.toggle('alarm', !!ring);
+  $('ack').hidden = !alarm;
+  $('ack').textContent = snoozed ? 'Snoozed - alarm returns if still bad' : 'Acknowledge and snooze';
+  $('reading').className = 'card z-' + zone;
+  $('badge').textContent = TEXT[zone][0]; $('msg').textContent = TEXT[zone][1];
+  $('big').innerHTML = (zone === 'wait' || zone === 'unread' ? '--' : value) + '<span>%</span>';
+  if (zone !== lastZone && zone !== 'wait') addLog(zone);
+  lastZone = zone; drawChart();
+}
+
+// ---------- Chart ----------
+function drawChart() {
+  const c = $('chart'), W = c.width = c.clientWidth, H = c.height = 160, g = c.getContext('2d'), now = Date.now();
+  const lo = Math.min(80, ...hist.map(p => p.v)) - 2, hi = 102;
+  const y = v => H - (v - lo) / (hi - lo) * H, x = t => W - (now - t) / 300000 * W;
+  g.font = '11px sans-serif';
+  [[S.sNormal, '#16A34A'], [S.sCrit, '#DC2626']].forEach(([v, col]) => {
+    g.strokeStyle = g.fillStyle = col; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(0, y(v)); g.lineTo(W, y(v)); g.stroke(); g.fillText(v, 3, y(v) - 3);
+  });
+  g.setLineDash([]); g.strokeStyle = '#14532D'; g.lineWidth = 2; g.beginPath();
+  hist.forEach((p, i) => i ? g.lineTo(x(p.t), y(p.v)) : g.moveTo(x(p.t), y(p.v))); g.stroke();
+}
+
+// ---------- Event log ----------
+function addLog(zone) {
+  log.push({t: new Date().toLocaleString(), v: value ?? '', z: zone}); log = log.slice(-500);
+  save('oxy_log', log); showLog();
+}
+function showLog() { $('log').innerHTML = log.slice(-15).reverse().map(e => `<li>${e.t}: ${e.v}% (${e.z})</li>`).join('') || '<li>No events yet.</li>'; }
+$('btnCsv').onclick = () => {
+  const csv = 'time,spo2,zone\n' + log.map(e => `"${e.t}",${e.v},${e.z}`).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
+  a.download = 'oxywatch-log.csv'; a.click();
+};
+$('btnClear').onclick = () => { if ($('btnClear').dataset.sure) { log = []; save('oxy_log', []); showLog(); delete $('btnClear').dataset.sure; $('btnClear').textContent = 'Clear log'; } else { $('btnClear').dataset.sure = 1; $('btnClear').textContent = 'Tap again to clear'; } };
+
+showLog(); setInterval(readOnce, 1000); setInterval(tick, 1000);
+
+</script>
+</body>
+</html>
